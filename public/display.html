@@ -39,6 +39,10 @@
     <div class="leaderboard" id="leaderboardBox">
       <h2>🏆 Classement</h2>
       <div id="lbList"></div>
+            <div style="margin-top:auto; padding-top:15px; border-top:1px solid rgba(255,255,255,0.1); text-align:center;">
+        <div style="font-size:0.95rem; color:#cbd5e1; margin-bottom:8px;">📱 Scannez pour jouer</div>
+        <img id="displayQr" src="" alt="QR Code" style="width:140px; height:140px; border-radius:12px; background:white; padding:6px;">
+      </div>
     </div>
   </div>
 
@@ -126,6 +130,7 @@
         </div>
       `;
     }
+        document.getElementById('displayQr').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(window.location.origin + '/mobile.html')}`;
   </script>
 </body>
 </html>

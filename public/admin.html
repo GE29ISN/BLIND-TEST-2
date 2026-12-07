@@ -147,6 +147,11 @@
       socket.emit('virtualBuzz', { buzzerId: `hw-${idx}` });
     }
   });
+
+          const mobileUrl = `${window.location.origin}/mobile.html`;
+  document.getElementById('networkInfo').textContent = `📱 Buzzer Mobile : ${mobileUrl}`;
+  document.getElementById('adminQr').src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(mobileUrl)}`;
+        
 </script>
 </body>
 </html>

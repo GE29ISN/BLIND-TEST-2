@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Régie DJ — Blind Test</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --accent: #6366f1; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 1px solid #334155; padding-bottom: 15px; }
+    .badge { background: #334155; padding: 6px 12px; border-radius: 8px; font-size: 0.9rem; }
+    .controls { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 25px; }
+    button { cursor: pointer; border: none; border-radius: 10px; font-weight: 700; transition: transform 0.1s; }
+    button:active { transform: scale(0.97); }
+    .btn-primary { background: #22c55e; color: #052e16; padding: 16px 28px; font-size: 1.2rem; }
+    .btn-warn { background: #eab308; color: #422006; padding: 16px 20px; font-size: 1rem; }
+    .btn-danger { background: #ef4444; color: white; padding: 16px 20px; font-size: 1rem; }
+    .btn-secondary { background: #475569; color: white; padding: 10px 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 15px; }
+    .team-card { background: var(--card); border-radius: 12px; padding: 15px; border-left: 6px solid; display: flex; flex-direction: column; gap: 10px; }
+    .team-card.locked { opacity: 0.5; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    input[type="text"] { background: #0f172a; border: 1px solid #334155; color: white; padding: 6px 10px; border-radius: 6px; width: 140px; font-weight: bold; }
+    input[type="color"] { background: none; border: none; width: 32px; height: 32px; cursor: pointer; }
+    .score { font-size: 1.8rem; font-weight: 800; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.8); display: none; align-items: center; justify-content: center; z-index: 50; }
+    .modal-backdrop.active { display: flex; }
+    .modal { background: #1e293b; border: 2px solid #475569; border-radius: 16px; padding: 30px; max-width: 500px; width: 90%; text-align: center; }
+    .queue-list { text-align: left; margin: 15px 0; background: #0f172a; padding: 12px; border-radius: 10px; }
+    .queue-item { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #1e293b; }
+    .queue-item.active { font-weight: bold; color: #38bdf8; }
+    .modal-actions { display: flex; gap: 15px; justify-content: center; margin-top: 20px; }
+    .sim-bar { margin-top: 25px; padding: 12px; background: #1e293b; border-radius: 10px; font-size: 0.85rem; color: #94a3b8; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1 style="margin:0;">🎛️ Régie Blind Test DJ</h1>
+      <small id="networkInfo" style="color:#94a3b8;">Chargement réseau...</small>
+    </div>
+    <div class="badge" id="phaseBadge">État : IDLE</div>
+  </header>
+
+  <div class="controls">
+    <button class="btn-primary" onclick="socket.emit('admin:startRound')">▶️ Lancer la manche (Espace)</button>
+    <button class="btn-warn" onclick="socket.emit('admin:skipRound')">⏭️ Passer / Révéler</button>
+    <button class="btn-danger" onclick="socket.emit('admin:endGame')">🏁 Fin de partie (Podium)</button>
+    <button class="btn-secondary" onclick="if(confirm('Remettre tous les scores à 0 ?')) socket.emit('admin:resetGame')">🔄 Réinitialiser</button>
+    <button class="btn-secondary" onclick="socket.emit('admin:addTeam')">➕ Ajouter Équipe</button>
+  </div>
+
+  <div class="grid" id="teamsGrid"></div>
+
+  <div class="sim-bar">
+    <strong>💡 Astuce Test / Secours :</strong> Appuyez sur les touches <code>1</code> à <code>8</code> du clavier pour simuler les buzzers physiques 1 à 8, ou sur <code>Espace</code> pour lancer la manche.
+  </div>
+</div>
+
+<!-- Pop-up Arbitrage Photo-Finish -->
+<div class="modal-backdrop" id="judgeModal">
+  <div class="modal">
+    <div style="font-size: 0.9rem; color: #94a3b8; text-transform: uppercase;">À la main</div>
+    <h2 id="judgeTeamName" style="font-size: 2.2rem; margin: 10px 0;">Équipe</h2>
+    <div class="queue-list" id="judgeQueue"></div>
+    <div class="modal-actions">
+      <button class="btn-primary" style="flex:1;" onclick="socket.emit('admin:judge', { isCorrect: true })">✅ Bonne réponse (+1)</button>
+      <button class="btn-danger" style="flex:1;" onclick="socket.emit('admin:judge', { isCorrect: false })">❌ Mauvaise (-1)</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pop-up Relancer la manche -->
+<div class="modal-backdrop" id="reopenModal">
+  <div class="modal">
+    <h2>❌ Personne n'a trouvé !</h2>
+    <p style="color:#cbd5e1;">Les équipes qui ont faux restent bloquées pour cette chanson. Voulez-vous rouvrir les buzzers pour les autres ?</p>
+    <div class="modal-actions">
+      <button class="btn-primary" onclick="socket.emit('admin:reopenRound')">🔄 Relancer les buzzers</button>
+      <button class="btn-secondary" onclick="socket.emit('admin:skipRound')">⏭️ Fin de cette manche</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const socket = io();
+  let currentState = null;
+
+  socket.on('stateUpdate', (state) => {
+    currentState = state;
+    document.getElementById('phaseBadge').textContent = `Manche ${state.roundNumber} • ${state.phase}`;
+    document.getElementById('networkInfo').textContent = `📱 Buzzer Mobile Wi-Fi : http://${state.localIp}:${state.port}/mobile.html`;
+
+    renderTeams(state);
+    renderModals(state);
+  });
+
+  function renderTeams(state) {
+    const grid = document.getElementById('teamsGrid');
+    grid.innerHTML = '';
+    state.teams.forEach(t => {
+      const isPairing = state.pairingMode && state.pairingTeamId === t.id;
+      const card = document.createElement('div');
+      card.className = `team-card ${t.lockedOut ? 'locked' : ''}`;
+      card.style.borderLeftColor = t.color;
+
+      card.innerHTML = `
+        <div class="row">
+          <div style="display:flex; align-items:center; gap:6px;">
+            <input type="color" value="${t.color}" onchange="socket.emit('admin:updateTeam', { teamId: '${t.id}', color: this.value })">
+            <input type="text" value="${t.name}" onchange="socket.emit('admin:updateTeam', { teamId: '${t.id}', name: this.value })">
+          </div>
+          <div class="score">${t.score}</div>
+        </div>
+        <div class="row" style="font-size:0.85rem; color:#94a3b8;">
+          <span>Buzzer : <strong>${t.buzzerId || 'Aucun'}</strong> ${t.lockedOut ? '🔒 Bloqué' : ''}</span>
+          <div>
+            <button class="btn-secondary" style="padding:4px 10px;" onclick="socket.emit('admin:adjustScore', { teamId: '${t.id}', delta: -1 })">-1</button>
+            <button class="btn-secondary" style="padding:4px 10px;" onclick="socket.emit('admin:adjustScore', { teamId: '${t.id}', delta: 1 })">+1</button>
+          </div>
+        </div>
+        <div class="row">
+          <button class="btn-secondary" style="flex:1; background:${isPairing ? '#eab308' : '#334155'}; color:${isPairing ? '#000' : '#fff'}"
+            onclick="socket.emit('${isPairing ? 'admin:cancelPairing' : 'admin:startPairing'}', { teamId: '${t.id}' })">
+            ${isPairing ? '⏳ Appuyez sur le buzzer...' : '🔗 Associer Buzzer'}
+          </button>
+          <button class="btn-secondary" style="padding:10px;" onclick="socket.emit('admin:removeTeam', { teamId: '${t.id}' })">🗑️</button>
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+  }
+
+  function renderModals(state) {
+    const judgeModal = document.getElementById('judgeModal');
+    const reopenModal = document.getElementById('reopenModal');
+
+    if (state.phase === 'JUDGING' && state.buzzQueue[state.currentJudgeIndex]) {
+      judgeModal.classList.add('active');
+      const active = state.buzzQueue[state.currentJudgeIndex];
+      const title = document.getElementById('judgeTeamName');
+      title.textContent = active.teamName;
+      title.style.color = active.color;
+
+      const qList = document.getElementById('judgeQueue');
+      qList.innerHTML = '<strong>Ordre Photo-Finish :</strong>' + state.buzzQueue.map((b, i) => `
+        <div class="queue-item ${i === state.currentJudgeIndex ? 'active' : ''}">
+          <span>#${i + 1} ${b.teamName}</span>
+          <span>${i === 0 ? 'Premier' : '+' + (b.deltaMs / 1000).toFixed(3) + 's'}</span>
+        </div>
+      `).join('');
+    } else {
+      judgeModal.classList.remove('active');
+    }
+
+    if (state.phase === 'REOPEN_PROMPT') {
+      reopenModal.classList.add('active');
+    } else {
+      reopenModal.classList.remove('active');
+    }
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      socket.emit('admin:startRound');
+    } else if (e.key >= '1' && e.key <= '8') {
+      const idx = parseInt(e.key, 10) - 1;
+      socket.emit('virtualBuzz', { buzzerId: `hw-${idx}` });
+    }
+  });
+</script>
+</body>
+</html>

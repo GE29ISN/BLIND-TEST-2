@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Buzzer Mobile</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: white; margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; text-align: center; }
+    select { padding: 14px; font-size: 1.2rem; border-radius: 12px; background: #1e293b; color: white; border: 2px solid #475569; width: 100%; max-width: 320px; margin-bottom: 30px; }
+    #buzzBtn { width: 240px; height: 240px; border-radius: 50%; border: 10px solid #991b1b; background: radial-gradient(circle at 35% 35%, #f87171, #dc2626); color: white; font-size: 2.2rem; font-weight: 900; box-shadow: 0 12px 0 #7f1d1d, 0 20px 30px rgba(0,0,0,0.5); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    #buzzBtn:active { transform: translateY(8px); box-shadow: 0 4px 0 #7f1d1d; }
+    #buzzBtn:disabled { background: #334155; border-color: #1e293b; box-shadow: none; color: #64748b; }
+    #status { margin-top: 25px; font-size: 1.2rem; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <h2>📱 Buzzer Wi-Fi</h2>
+  <select id="teamSelect" onchange="selectedBuzzer = this.value">
+    <option value="">-- Choisir mon équipe --</option>
+  </select>
+
+  <button id="buzzBtn" onclick="sendBuzz()" disabled>BUZZ !</button>
+  <div id="status">Sélectionnez votre équipe</div>
+
+  <script>
+    const socket = io();
+    let selectedBuzzer = '';
+
+    socket.on('stateUpdate', (state) => {
+      const select = document.getElementById('teamSelect');
+      const currentVal = select.value;
+      select.innerHTML = '<option value="">-- Choisir mon équipe --</option>' +
+        state.teams.map(t => `<option value="${t.buzzerId}">${t.name} (${t.score} pts)</option>`).join('');
+      if (currentVal) select.value = currentVal;
+
+      const myTeam = state.teams.find(t => t.buzzerId === selectedBuzzer);
+      const btn = document.getElementById('buzzBtn');
+      const status = document.getElementById('status');
+
+      if (!myTeam) {
+        btn.disabled = true;
+        status.textContent = 'Sélectionnez votre équipe';
+      } else if (myTeam.lockedOut) {
+        btn.disabled = true;
+        status.textContent = '🔒 Bloqué pour cette manche (-1 pt)';
+      } else if (state.phase === 'OPEN' || state.phase === 'JUDGING') {
+        btn.disabled = false;
+        status.textContent = '🟢 Buzzers ouverts !';
+      } else {
+        btn.disabled = true;
+        status.textContent = '⏳ En attente du DJ...';
+      }
+    });
+
+    function sendBuzz() {
+      if (!selectedBuzzer) return;
+      if (navigator.vibrate) navigator.vibrate(80);
+      socket.emit('virtualBuzz', { buzzerId: selectedBuzzer });
+    }
+  </script>
+</body>
+</html>

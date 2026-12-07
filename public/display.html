@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Blind Test — Écran Public</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body { font-family: 'Segoe UI', system-ui, sans-serif; background: radial-gradient(circle at top, #1e1b4b, #020617); color: white; margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; padding: 20px 40px; background: rgba(0,0,0,0.3); }
+    .round-badge { font-size: 1.5rem; font-weight: 800; color: #38bdf8; }
+    .main-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 30px; gap: 40px; }
+    .center-box { flex: 2; text-align: center; }
+    .status-title { font-size: 4rem; font-weight: 900; margin: 0; text-transform: uppercase; letter-spacing: 2px; }
+    .buzz-card { background: rgba(255,255,255,0.08); border-radius: 24px; padding: 40px; border: 4px solid; animation: popIn 0.25s ease-out; }
+    .photo-finish { margin-top: 25px; display: flex; flex-direction: column; gap: 10px; max-width: 500px; margin-inline: auto; }
+    .pf-row { display: flex; justify-content: space-between; padding: 12px 20px; background: rgba(0,0,0,0.4); border-radius: 12px; font-size: 1.4rem; }
+    .pf-row.active { background: rgba(255,255,255,0.2); font-weight: 800; transform: scale(1.03); }
+    .leaderboard { flex: 1; background: rgba(255,255,255,0.05); border-radius: 24px; padding: 25px; max-width: 420px; align-self: stretch; display: flex; flex-direction: column; }
+    .leaderboard h2 { margin-top: 0; text-align: center; font-size: 1.8rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 12px; }
+    .lb-item { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; margin-bottom: 10px; background: rgba(0,0,0,0.35); border-radius: 14px; border-left: 8px solid; font-size: 1.4rem; font-weight: 700; transition: all 0.3s; }
+    .lb-item.locked { opacity: 0.4; }
+    .podium { display: flex; align-items: flex-end; justify-content: center; gap: 25px; height: 340px; margin-top: 30px; }
+    .podium-step { width: 180px; border-radius: 16px 16px 0 0; padding: 20px; text-align: center; display: flex; flex-direction: column; justify-content: space-between; }
+    .awards { margin-top: 30px; display: flex; justify-content: center; gap: 20px; flex-wrap: wrap; }
+    .award-pill { background: rgba(255,255,255,0.1); padding: 12px 22px; border-radius: 50px; font-size: 1.1rem; }
+    @keyframes popIn { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.04); } }
+    .pulsing { animation: pulse 1.2s infinite; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div style="font-size: 1.8rem; font-weight: 900;">🎵 BLIND TEST LIVE</div>
+    <div class="round-badge" id="roundBadge">En attente</div>
+  </div>
+
+  <div class="main-stage" id="mainStage">
+    <div class="center-box" id="centerBox"></div>
+    <div class="leaderboard" id="leaderboardBox">
+      <h2>🏆 Classement</h2>
+      <div id="lbList"></div>
+    </div>
+  </div>
+
+  <script>
+    const socket = io();
+    let feedbackBanner = null;
+
+    socket.on('judgeFeedback', ({ isCorrect, teamName }) => {
+      feedbackBanner = isCorrect
+        ? `✅ +1 POINT POUR ${teamName.toUpperCase()} !`
+        : `❌ -1 POINT POUR ${teamName.toUpperCase()} !`;
+      setTimeout(() => { feedbackBanner = null; }, 2200);
+    });
+
+    socket.on('stateUpdate', (state) => {
+      document.getElementById('roundBadge').textContent = state.roundNumber > 0 ? `Manche ${state.roundNumber}` : 'Prêt à jouer';
+
+      const lbBox = document.getElementById('leaderboardBox');
+      const center = document.getElementById('centerBox');
+
+      if (state.phase === 'PODIUM') {
+        lbBox.style.display = 'none';
+        renderPodium(center, state);
+        return;
+      }
+
+      lbBox.style.display = 'flex';
+      renderLeaderboard(state);
+
+      if (state.phase === 'IDLE') {
+        center.innerHTML = `<h1 class="status-title">Prêts ?</h1><p style="font-size:1.6rem; color:#94a3b8;">Le DJ prépare le premier titre...</p>`;
+      } else if (state.phase === 'OPEN') {
+        center.innerHTML = `<h1 class="status-title pulsing" style="color:#4ade80;">🔊 À VOS BUZZERS !</h1><p style="font-size:1.6rem; color:#cbd5e1;">Écoutez la musique et buzzez !</p>`;
+      } else if (state.phase === 'JUDGING' && state.buzzQueue[state.currentJudgeIndex]) {
+        const active = state.buzzQueue[state.currentJudgeIndex];
+        center.innerHTML = `
+          <div class="buzz-card" style="border-color: ${active.color};">
+            <div style="font-size:1.4rem; color:#cbd5e1;">PREMIER SUR LE BUZZER</div>
+            <h1 class="status-title" style="color:${active.color}; margin: 15px 0;">${active.teamName}</h1>
+            <div class="photo-finish">
+              ${state.buzzQueue.map((b, i) => `
+                <div class="pf-row ${i === state.currentJudgeIndex ? 'active' : ''}">
+                  <span>${i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉'} ${b.teamName}</span>
+                  <span>${i === 0 ? (b.reactionMs / 1000).toFixed(2) + 's' : '+' + (b.deltaMs / 1000).toFixed(3) + 's'}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else if (state.phase === 'REOPEN_PROMPT') {
+        center.innerHTML = `<h1 class="status-title" style="color:#f87171;">❌ Raté !</h1><p style="font-size:1.6rem; color:#cbd5e1;">En attente de relance du DJ...</p>`;
+      } else if (state.phase === 'ROUND_END') {
+        center.innerHTML = `<h1 class="status-title" style="color:#38bdf8;">${feedbackBanner || 'Manche terminée'}</h1><p style="font-size:1.6rem; color:#94a3b8;">Préparez-vous pour la suite !</p>`;
+      }
+    });
+
+    function renderLeaderboard(state) {
+      const sorted = [...state.teams].sort((a, b) => b.score - a.score);
+      document.getElementById('lbList').innerHTML = sorted.map((t, i) => `
+        <div class="lb-item ${t.lockedOut ? 'locked' : ''}" style="border-left-color: ${t.color};">
+          <span>${i + 1}. ${t.name} ${t.lockedOut ? '🔒' : ''}</span>
+          <span>${t.score} pts</span>
+        </div>
+      `).join('');
+    }
+
+    function renderPodium(container, state) {
+      const sorted = [...state.teams].sort((a, b) => b.score - a.score);
+      const top1 = sorted[0], top2 = sorted[1], top3 = sorted[2];
+
+      // Calcul trophées
+      const fastest = [...state.teams].filter(t => t.stats.fastestMs !== null).sort((a, b) => a.stats.fastestMs - b.stats.fastestMs)[0];
+      const serial = [...state.teams].sort((a, b) => b.stats.wrongCount - a.stats.wrongCount)[0];
+
+      container.innerHTML = `
+        <h1 class="status-title" style="color:#facc15;">🏆 PODIUM FINAL 🏆</h1>
+        <div class="podium">
+          ${top2 ? `<div class="podium-step" style="height:210px; background:${top2.color}44; border:3px solid ${top2.color};"><div>🥈 2e</div><div style="font-size:1.6rem;font-weight:900;">${top2.name}</div><div style="font-size:1.8rem;">${top2.score} pts</div></div>` : ''}
+          ${top1 ? `<div class="podium-step" style="height:280px; background:${top1.color}66; border:4px solid ${top1.color};"><div>🥇 CHAMPION</div><div style="font-size:2rem;font-weight:900;">${top1.name}</div><div style="font-size:2.2rem;">${top1.score} pts</div></div>` : ''}
+          ${top3 ? `<div class="podium-step" style="height:160px; background:${top3.color}33; border:3px solid ${top3.color};"><div>🥉 3e</div><div style="font-size:1.4rem;font-weight:900;">${top3.name}</div><div style="font-size:1.6rem;">${top3.score} pts</div></div>` : ''}
+        </div>
+        <div class="awards">
+          ${fastest ? `<div class="award-pill">⚡ Gâchette d'or : <strong>${fastest.name}</strong> (${(fastest.stats.fastestMs / 1000).toFixed(2)}s)</div>` : ''}
+          ${serial && serial.stats.wrongCount > 0 ? `<div class="award-pill">🚨 Serial Buzzeur : <strong>${serial.name}</strong> (${serial.stats.wrongCount} erreurs)</div>` : ''}
+        </div>
+      `;
+    }
+  </script>
+</body>
+</html>
